@@ -87,13 +87,20 @@ class WholeValueAssertion(config: Config) : Rule(config) {
         if (typeName.startsWith("kotlin.") || typeName.startsWith("java.")) return false
         // Whole-value equality only exists for data classes; a plain class compares by identity, so comparing it
         // with a separately built expected object would fail.
-        return declaration.isData && !declaration.declaresEquals() && type.isCollectionLike().not()
+        return declaration.isData && declaration.hasGeneratedEquals() && type.isCollectionLike().not()
     }
 
-    /** A data class that writes its own `equals` may compare fewer fields than the ones asserted. */
-    private fun ClassDescriptor.declaresEquals(): Boolean =
-        unsubstitutedMemberScope.getContributedFunctions(Name.identifier("equals"), NoLookupLocation.FROM_IDE)
-            .any { it.kind == CallableMemberDescriptor.Kind.DECLARATION }
+    /**
+     * Data class equality only covers the constructor properties when the compiler generated `equals`. An `equals`
+     * written in the class, or a final one inherited from a superclass (which stops Kotlin from generating one),
+     * may compare fewer fields than the ones asserted.
+     */
+    private fun ClassDescriptor.hasGeneratedEquals(): Boolean {
+        val equalsFunctions = unsubstitutedMemberScope
+            .getContributedFunctions(Name.identifier("equals"), NoLookupLocation.FROM_IDE)
+            .filter { it.valueParameters.size == 1 }
+        return equalsFunctions.isNotEmpty() && equalsFunctions.all { it.kind == CallableMemberDescriptor.Kind.SYNTHESIZED }
+    }
 
     private fun VariableDescriptor.primaryConstructorProperties(): Set<String> =
         (type.constructor.declarationDescriptor as? ClassDescriptor)

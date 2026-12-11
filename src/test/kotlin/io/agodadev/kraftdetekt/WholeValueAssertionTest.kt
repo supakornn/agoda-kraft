@@ -179,6 +179,30 @@ class WholeValueAssertionTest {
     }
 
     @Test
+    fun `does not report a data class that inherits a final equals from a superclass`() {
+        assertThat(lint("""
+            import kotlin.test.assertEquals
+            import kotlin.test.assertNotNull
+
+            abstract class ById(val id: String) {
+                final override fun equals(other: Any?): Boolean = other is ById && other.id == id
+                final override fun hashCode(): Int = id.hashCode()
+            }
+
+            data class Booking(val key: String, val guest: String) : ById(key)
+
+            fun find(): Booking? = Booking("b1", "ana")
+
+            fun test() {
+                val booking = find()
+                assertNotNull(booking)
+                assertEquals("b1", booking.key)
+                assertEquals("ana", booking.guest)
+            }
+        """)).isEmpty()
+    }
+
+    @Test
     fun `does not report strings collections primitives or mutable variables`() {
         assertThat(lint("""
             import kotlin.test.assertEquals
