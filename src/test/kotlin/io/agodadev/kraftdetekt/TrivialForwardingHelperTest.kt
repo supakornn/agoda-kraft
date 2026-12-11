@@ -1,11 +1,13 @@
 package io.agodadev.kraftdetekt
 
 import io.gitlab.arturbosch.detekt.api.Config
-import io.gitlab.arturbosch.detekt.test.lint
+import io.gitlab.arturbosch.detekt.test.compileAndLintWithContext
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
 class TrivialForwardingHelperTest {
+    private val environment = KraftTestEnvironment.environment
+
     @Test
     fun `reports private helpers that only forward all parameters in order`() {
         val findings = lint("""
@@ -119,6 +121,36 @@ class TrivialForwardingHelperTest {
     }
 
     @Test
+    fun `does not report when inlining could select a different overload`() {
+        assertThat(lint("""
+            fun target(value: Any): String = "any"
+            fun target(value: String): String = "string"
+
+            private fun wrap(value: Any): String = target(value)
+
+            fun use() = wrap("a")
+        """)).isEmpty()
+    }
+
+    @Test
+    fun `does not report a member whose target is overloaded or a constructor with several overloads`() {
+        assertThat(lint("""
+            class Service(private val client: Client) {
+                private fun fetch(id: Any): String = client.load(id)
+                private fun build(id: Any): Box = Box(id)
+                fun run() = fetch("a") + build("b")
+            }
+            class Client {
+                fun load(id: Any) = "any"
+                fun load(id: String) = "string"
+            }
+            class Box(val id: Any) {
+                constructor(id: String) : this(id as Any)
+            }
+        """)).isEmpty()
+    }
+
+    @Test
     fun `does not report a public override that forwards to a private function`() {
         assertThat(lint("""
             interface Mapper { fun map(input: String): Int }
@@ -129,5 +161,5 @@ class TrivialForwardingHelperTest {
         """)).isEmpty()
     }
 
-    private fun lint(code: String) = TrivialForwardingHelper(Config.empty).lint(code.trimIndent())
+    private fun lint(code: String) = TrivialForwardingHelper(Config.empty).compileAndLintWithContext(environment, code.trimIndent())
 }

@@ -7,6 +7,10 @@ import io.gitlab.arturbosch.detekt.api.Entity
 import io.gitlab.arturbosch.detekt.api.Issue
 import io.gitlab.arturbosch.detekt.api.Rule
 import io.gitlab.arturbosch.detekt.api.Severity
+import io.gitlab.arturbosch.detekt.api.internal.RequiresTypeResolution
+import org.jetbrains.kotlin.descriptors.ClassDescriptor
+import org.jetbrains.kotlin.descriptors.ConstructorDescriptor
+import org.jetbrains.kotlin.descriptors.PackageFragmentDescriptor
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBlockExpression
@@ -17,8 +21,11 @@ import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtThisExpression
+import org.jetbrains.kotlin.incremental.components.NoLookupLocation
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
+import org.jetbrains.kotlin.resolve.calls.util.getResolvedCall
 
+@RequiresTypeResolution
 class TrivialForwardingHelper(config: Config) : Rule(config) {
     override val issue = Issue(
         javaClass.simpleName,
@@ -47,6 +54,7 @@ class TrivialForwardingHelper(config: Config) : Rule(config) {
         }
         if (forwarded != parameterNames) return
         if (call.receiverNames()?.none { it in parameterNames } != true) return
+        if (!call.call.hasOnlyOneCandidate()) return
 
         val references = function.containingKtFile.collectDescendantsOfType<KtNameReferenceExpression>()
             .count { it.getReferencedName() == name && !PsiTreeUtil.isAncestor(function, it, true) }
@@ -59,6 +67,23 @@ class TrivialForwardingHelper(config: Config) : Rule(config) {
                 "'$name' only forwards its parameters to '$callee'; call '$callee' directly.",
             ),
         )
+    }
+
+    /**
+     * Inlining the helper re-runs overload resolution with the caller's argument types, which can pick a
+     * different overload than the one the helper picks. Only report when the target has no same-named overload
+     * in its own class or package, so the direct call is guaranteed to resolve to the same function. Overloads
+     * that live elsewhere (imports, extensions, subclasses of the receiver) cannot be seen from here.
+     */
+    private fun KtCallExpression.hasOnlyOneCandidate(): Boolean {
+        val target = getResolvedCall(bindingContext)?.resultingDescriptor?.original ?: return false
+        if (target is ConstructorDescriptor) return target.constructedClass.constructors.size == 1
+        val siblings = when (val owner = target.containingDeclaration) {
+            is ClassDescriptor -> owner.unsubstitutedMemberScope.getContributedFunctions(target.name, NoLookupLocation.FROM_IDE)
+            is PackageFragmentDescriptor -> owner.getMemberScope().getContributedFunctions(target.name, NoLookupLocation.FROM_IDE)
+            else -> return false
+        }
+        return siblings.size == 1
     }
 
     private fun KtNamedFunction.hasExcludedShape(): Boolean =
