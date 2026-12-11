@@ -10,11 +10,14 @@ import io.gitlab.arturbosch.detekt.api.Severity
 import io.gitlab.arturbosch.detekt.api.config
 import io.gitlab.arturbosch.detekt.api.internal.Configuration
 import io.gitlab.arturbosch.detekt.api.internal.RequiresTypeResolution
+import org.jetbrains.kotlin.descriptors.CallableMemberDescriptor
 import org.jetbrains.kotlin.descriptors.ClassDescriptor
 import org.jetbrains.kotlin.descriptors.DeclarationDescriptor
 import org.jetbrains.kotlin.descriptors.PropertyDescriptor
 import org.jetbrains.kotlin.descriptors.VariableDescriptor
+import org.jetbrains.kotlin.incremental.components.NoLookupLocation
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
@@ -84,8 +87,13 @@ class WholeValueAssertion(config: Config) : Rule(config) {
         if (typeName.startsWith("kotlin.") || typeName.startsWith("java.")) return false
         // Whole-value equality only exists for data classes; a plain class compares by identity, so comparing it
         // with a separately built expected object would fail.
-        return declaration.isData && type.isCollectionLike().not()
+        return declaration.isData && !declaration.declaresEquals() && type.isCollectionLike().not()
     }
+
+    /** A data class that writes its own `equals` may compare fewer fields than the ones asserted. */
+    private fun ClassDescriptor.declaresEquals(): Boolean =
+        unsubstitutedMemberScope.getContributedFunctions(Name.identifier("equals"), NoLookupLocation.FROM_IDE)
+            .any { it.kind == CallableMemberDescriptor.Kind.DECLARATION }
 
     private fun VariableDescriptor.primaryConstructorProperties(): Set<String> =
         (type.constructor.declarationDescriptor as? ClassDescriptor)

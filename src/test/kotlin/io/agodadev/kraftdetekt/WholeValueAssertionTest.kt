@@ -157,6 +157,28 @@ class WholeValueAssertionTest {
     }
 
     @Test
+    fun `does not report a data class that overrides equals`() {
+        assertThat(lint("""
+            import kotlin.test.assertEquals
+            import kotlin.test.assertNotNull
+
+            data class Booking(val id: String, val guest: String) {
+                override fun equals(other: Any?): Boolean = other is Booking && other.id == id
+                override fun hashCode(): Int = id.hashCode()
+            }
+
+            fun find(): Booking? = Booking("b1", "ana")
+
+            fun test() {
+                val booking = find()
+                assertNotNull(booking)
+                assertEquals("b1", booking.id)
+                assertEquals("ana", booking.guest)
+            }
+        """)).isEmpty()
+    }
+
+    @Test
     fun `does not report strings collections primitives or mutable variables`() {
         assertThat(lint("""
             import kotlin.test.assertEquals
