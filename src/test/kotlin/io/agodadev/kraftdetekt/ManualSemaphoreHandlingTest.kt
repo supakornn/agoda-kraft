@@ -199,6 +199,74 @@ class ManualSemaphoreHandlingTest {
     }
 
     @Test
+    fun `does not report safe calls because withPermit would skip the body for a null semaphore`() {
+        assertThat(lint("""
+            import kotlinx.coroutines.sync.Semaphore
+
+            suspend fun work() = Unit
+
+            suspend fun acquireSafe(gate: Semaphore?) {
+                gate?.acquire()
+                try {
+                    work()
+                } finally {
+                    gate?.release()
+                }
+            }
+
+            suspend fun releaseSafe(gate: Semaphore) {
+                gate.acquire()
+                try {
+                    work()
+                } finally {
+                    (gate as Semaphore?)?.release()
+                }
+            }
+        """)).isEmpty()
+    }
+
+    @Test
+    fun `does not report receivers that can change between acquire and release`() {
+        assertThat(lint("""
+            import kotlinx.coroutines.sync.Semaphore
+
+            suspend fun work() = Unit
+
+            suspend fun reassigned(first: Semaphore, second: Semaphore) {
+                var gate = first
+                gate.acquire()
+                try {
+                    gate = second
+                } finally {
+                    gate.release()
+                }
+            }
+
+            class Holder(var current: Semaphore, open val computed: Semaphore) {
+                val custom: Semaphore get() = current
+
+                suspend fun mutableProperty() {
+                    current.acquire()
+                    try {
+                        work()
+                    } finally {
+                        current.release()
+                    }
+                }
+
+                suspend fun customGetter() {
+                    custom.acquire()
+                    try {
+                        work()
+                    } finally {
+                        custom.release()
+                    }
+                }
+            }
+        """)).isEmpty()
+    }
+
+    @Test
     fun `does not report withPermit tryAcquire or the Java semaphore`() {
         assertThat(lint("""
             import kotlinx.coroutines.sync.Semaphore

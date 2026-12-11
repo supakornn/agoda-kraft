@@ -8,7 +8,11 @@ import io.gitlab.arturbosch.detekt.api.Issue
 import io.gitlab.arturbosch.detekt.api.Rule
 import io.gitlab.arturbosch.detekt.api.Severity
 import io.gitlab.arturbosch.detekt.api.internal.RequiresTypeResolution
+import org.jetbrains.kotlin.descriptors.CallableDescriptor
 import org.jetbrains.kotlin.descriptors.DeclarationDescriptor
+import org.jetbrains.kotlin.descriptors.Modality
+import org.jetbrains.kotlin.descriptors.PropertyDescriptor
+import org.jetbrains.kotlin.descriptors.VariableDescriptor
 import org.jetbrains.kotlin.descriptors.ReceiverParameterDescriptor
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -16,6 +20,7 @@ import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
+import org.jetbrains.kotlin.psi.KtSafeQualifiedExpression
 import org.jetbrains.kotlin.psi.KtThisExpression
 import org.jetbrains.kotlin.psi.KtTryExpression
 import org.jetbrains.kotlin.resolve.BindingContext
@@ -40,6 +45,8 @@ class ManualSemaphoreHandling(config: Config) : Rule(config) {
 
         val statement: KtExpression = (expression.parent as? KtQualifiedExpression)
             ?.takeIf { it.selectorExpression == expression } ?: expression
+        // `gate?.acquire()` does nothing for a null gate, but `gate?.withPermit { }` would skip the body too.
+        if (statement is KtSafeQualifiedExpression) return
         val block = statement.parent as? KtBlockExpression ?: return
         val receiver = expression.receiverKey() ?: return
 
@@ -60,6 +67,7 @@ class ManualSemaphoreHandling(config: Config) : Rule(config) {
 
     private fun KtExpression.asCall(): KtCallExpression? = when (this) {
         is KtCallExpression -> this
+        is KtSafeQualifiedExpression -> null
         is KtQualifiedExpression -> selectorExpression as? KtCallExpression
         else -> null
     }
@@ -94,9 +102,21 @@ class ManualSemaphoreHandling(config: Config) : Rule(config) {
 
     private fun KtNameReferenceExpression.propertyKey(): List<DeclarationDescriptor>? {
         val resolved = getResolvedCall(bindingContext) ?: return null
+        if (!resolved.resultingDescriptor.isStableReference()) return null
         val owner = resolved.dispatchReceiver ?: resolved.extensionReceiver
         val ownerKey = if (owner == null) emptyList() else owner.key() ?: return null
         return ownerKey + resolved.resultingDescriptor
+    }
+
+    /**
+     * A descriptor chain only identifies the same semaphore when every link always yields the same object between
+     * the two calls: no `var`, no custom getter or delegate, and no property that a subclass could override.
+     */
+    private fun CallableDescriptor.isStableReference(): Boolean = when (this) {
+        is PropertyDescriptor ->
+            !isVar && !isDelegated && getter?.isDefault != false && modality == Modality.FINAL
+        is VariableDescriptor -> !isVar
+        else -> false
     }
 
     private companion object {
