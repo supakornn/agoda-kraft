@@ -77,7 +77,12 @@ class TrivialForwardingHelper(config: Config) : Rule(config) {
      */
     private fun KtCallExpression.hasOnlyOneCandidate(): Boolean {
         val target = getResolvedCall(bindingContext)?.resultingDescriptor?.original ?: return false
-        if (target is ConstructorDescriptor) return target.constructedClass.constructors.size == 1
+        // A generic target can need the wrapper's declared return type to infer its type arguments, which the
+        // direct call no longer has.
+        if (target.typeParameters.isNotEmpty()) return false
+        if (target is ConstructorDescriptor) {
+            return target.constructedClass.declaredTypeParameters.isEmpty() && target.constructedClass.constructors.size == 1
+        }
         val siblings = when (val owner = target.containingDeclaration) {
             is ClassDescriptor -> owner.unsubstitutedMemberScope.getContributedFunctions(target.name, NoLookupLocation.FROM_IDE)
             is PackageFragmentDescriptor -> owner.getMemberScope().getContributedFunctions(target.name, NoLookupLocation.FROM_IDE)

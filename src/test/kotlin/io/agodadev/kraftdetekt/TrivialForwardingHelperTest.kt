@@ -151,6 +151,21 @@ class TrivialForwardingHelperTest {
     }
 
     @Test
+    fun `does not report generic targets whose type arguments come from the wrapper return type`() {
+        assertThat(lint("""
+            @Suppress("UNCHECKED_CAST")
+            fun <T> target(value: Any): T = value as T
+
+            private fun wrap(value: Any): String = target(value)
+
+            class Box<T>(val value: Any)
+            private fun box(value: Any): Box<String> = Box(value)
+
+            fun use() = wrap("a") + box("b").value
+        """)).isEmpty()
+    }
+
+    @Test
     fun `does not report a public override that forwards to a private function`() {
         assertThat(lint("""
             interface Mapper { fun map(input: String): Int }
