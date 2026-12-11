@@ -23,7 +23,7 @@ class HardcodedOperationalValueTest {
         """)
 
         assertThat(findings).hasSize(2)
-        assertThat(findings.first().message).contains("https://api.example.com/v1/items")
+        assertThat(findings.first().message).doesNotContain("api.example.com").doesNotContain("https")
     }
 
     @Test

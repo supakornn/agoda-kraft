@@ -55,8 +55,9 @@ class HardcodedOperationalValue(config: Config) : Rule(config) {
         if (expression.getStrictParentOfType<KtAnnotationEntry>() != null) return
         val property = expression.getStrictParentOfType<KtProperty>()
         if (property != null && property.hasModifier(KtTokens.CONST_KEYWORD)) return
-        val shown = if (text.length > MAX_SHOWN) text.take(MAX_SHOWN) + "..." else text
-        report(CodeSmell(issue, Entity.from(expression), "Hardcoded URL \"$shown\"; read it from configuration."))
+        // The literal is deliberately not echoed: URLs can carry credentials or tokens that would reach CI logs and
+        // reports. The finding's location identifies the literal.
+        report(CodeSmell(issue, Entity.from(expression), "Hardcoded URL; read it from configuration."))
     }
 
     override fun visitArgument(argument: KtValueArgument) {
@@ -92,7 +93,6 @@ class HardcodedOperationalValue(config: Config) : Rule(config) {
     }
 
     private companion object {
-        const val MAX_SHOWN = 60
         const val HEX_RADIX = 16
         const val BINARY_RADIX = 2
         val url = Regex("^https?://\\S+$", RegexOption.IGNORE_CASE)
