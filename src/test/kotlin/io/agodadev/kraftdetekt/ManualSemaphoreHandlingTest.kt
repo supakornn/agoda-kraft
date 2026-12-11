@@ -267,6 +267,28 @@ class ManualSemaphoreHandlingTest {
     }
 
     @Test
+    fun `reports only the acquire that precedes the try when the semaphore is acquired repeatedly`() {
+        val findings = lint("""
+            import kotlinx.coroutines.sync.Semaphore
+
+            suspend fun work() = Unit
+
+            suspend fun test(gate: Semaphore) {
+                gate.acquire()
+                gate.acquire()
+                try {
+                    work()
+                } finally {
+                    gate.release()
+                }
+            }
+        """)
+
+        assertThat(findings).hasSize(1)
+        assertThat(findings.single().entity.location.source.line).isEqualTo(7)
+    }
+
+    @Test
     fun `does not report withPermit tryAcquire or the Java semaphore`() {
         assertThat(lint("""
             import kotlinx.coroutines.sync.Semaphore

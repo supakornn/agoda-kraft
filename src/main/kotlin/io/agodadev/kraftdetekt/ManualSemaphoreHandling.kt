@@ -50,11 +50,12 @@ class ManualSemaphoreHandling(config: Config) : Rule(config) {
         val block = statement.parent as? KtBlockExpression ?: return
         val receiver = expression.receiverKey() ?: return
 
-        val statements = block.statements
-        val releasedInFinally = statements.drop(statements.indexOf(statement) + 1)
-            .filterIsInstance<KtTryExpression>()
-            .any { it.releases(receiver) }
-        if (!releasedInFinally) return
+        val following = block.statements.let { it.drop(it.indexOf(statement) + 1) }
+        val tryIndex = following.indexOfFirst { it is KtTryExpression && it.releases(receiver) }
+        if (tryIndex < 0) return
+        // With several acquires before the try, only the last one is protected by the finally. Wrapping the
+        // earlier ones in `withPermit` would release a permit the caller may expect to keep holding.
+        if (following.take(tryIndex).any { it.isAcquireOn(receiver) }) return
 
         report(CodeSmell(issue, Entity.from(expression), "Use withPermit instead of acquire() and a manual release() in finally."))
     }
@@ -64,6 +65,11 @@ class ManualSemaphoreHandling(config: Config) : Rule(config) {
             val call = statement.asCall()
             call != null && call.resolvedName() == RELEASE && call.receiverKey() == receiver
         }
+
+    private fun KtExpression.isAcquireOn(receiver: List<DeclarationDescriptor>): Boolean {
+        val call = asCall() ?: return false
+        return call.resolvedName() == ACQUIRE && call.receiverKey() == receiver
+    }
 
     private fun KtExpression.asCall(): KtCallExpression? = when (this) {
         is KtCallExpression -> this
