@@ -10,6 +10,7 @@ import io.gitlab.arturbosch.detekt.api.Severity
 import io.gitlab.arturbosch.detekt.api.config
 import io.gitlab.arturbosch.detekt.api.internal.Configuration
 import io.gitlab.arturbosch.detekt.api.internal.RequiresTypeResolution
+import org.jetbrains.kotlin.descriptors.ClassDescriptor
 import org.jetbrains.kotlin.descriptors.DeclarationDescriptor
 import org.jetbrains.kotlin.descriptors.PropertyDescriptor
 import org.jetbrains.kotlin.descriptors.VariableDescriptor
@@ -78,10 +79,19 @@ class WholeValueAssertion(config: Config) : Rule(config) {
         if (isVar) return false
         if (this is PropertyDescriptor && isConst) return false
         val type = type
-        val typeName = type.constructor.declarationDescriptor?.fqNameSafe?.asString() ?: return false
+        val declaration = type.constructor.declarationDescriptor as? ClassDescriptor ?: return false
+        val typeName = declaration.fqNameSafe.asString()
         if (typeName.startsWith("kotlin.") || typeName.startsWith("java.")) return false
-        return type.isCollectionLike().not()
+        // Whole-value equality only exists for data classes; a plain class compares by identity, so comparing it
+        // with a separately built expected object would fail.
+        return declaration.isData && type.isCollectionLike().not()
     }
+
+    private fun VariableDescriptor.primaryConstructorProperties(): Set<String> =
+        (type.constructor.declarationDescriptor as? ClassDescriptor)
+            ?.unsubstitutedPrimaryConstructor?.valueParameters.orEmpty()
+            .map { it.name.asString() }
+            .toSet()
 
     private fun KotlinType.isCollectionLike(): Boolean = supertypes().any {
         val name = it.constructor.declarationDescriptor?.fqNameSafe?.asString()
@@ -99,6 +109,8 @@ class WholeValueAssertion(config: Config) : Rule(config) {
         if (bindingContext[BindingContext.REFERENCE_TARGET, receiver] != target) return null
         val property = actual.selectorExpression as? KtNameReferenceExpression ?: return null
         if (bindingContext[BindingContext.REFERENCE_TARGET, property] !is PropertyDescriptor) return null
+        // Data class equality only covers primary constructor properties.
+        if (property.getReferencedName() !in target.primaryConstructorProperties()) return null
         return property.getReferencedName() to call
     }
 

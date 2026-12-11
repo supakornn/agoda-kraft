@@ -126,6 +126,37 @@ class WholeValueAssertionTest {
     }
 
     @Test
+    fun `does not report classes without value equality or properties outside the primary constructor`() {
+        assertThat(lint("""
+            import kotlin.test.assertEquals
+            import kotlin.test.assertNotNull
+
+            class PlainBooking(val id: String, val guest: String)
+            data class Partial(val id: String) {
+                val label: String = "x"
+                val code: String = "y"
+            }
+
+            fun plain(): PlainBooking? = PlainBooking("b1", "ana")
+            fun partial(): Partial? = Partial("b1")
+
+            fun testPlain() {
+                val booking = plain()
+                assertNotNull(booking)
+                assertEquals("b1", booking.id)
+                assertEquals("ana", booking.guest)
+            }
+
+            fun testBodyProperties() {
+                val value = partial()
+                assertNotNull(value)
+                assertEquals("x", value.label)
+                assertEquals("y", value.code)
+            }
+        """)).isEmpty()
+    }
+
+    @Test
     fun `does not report strings collections primitives or mutable variables`() {
         assertThat(lint("""
             import kotlin.test.assertEquals
