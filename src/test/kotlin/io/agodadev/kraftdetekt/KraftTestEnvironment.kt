@@ -1,6 +1,5 @@
 package io.agodadev.kraftdetekt
 
-import org.jetbrains.kotlin.cli.common.CLIConfigurationKeys
 import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.cli.jvm.config.addJvmClasspathRoots
 import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles
@@ -24,7 +23,7 @@ object KraftTestEnvironment {
         Runtime.getRuntime().addShutdownHook(Thread { Disposer.dispose(disposable) })
         val configuration = CompilerConfiguration().apply {
             put(CommonConfigurationKeys.MODULE_NAME, "kraft_test")
-            put(CLIConfigurationKeys.MESSAGE_COLLECTOR_KEY, MessageCollector.NONE)
+            put(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY, MessageCollector.NONE)
             put(JVMConfigurationKeys.JDK_HOME, File(System.getProperty("java.home")))
             addJvmClasspathRoots(
                 System.getProperty("java.class.path")
