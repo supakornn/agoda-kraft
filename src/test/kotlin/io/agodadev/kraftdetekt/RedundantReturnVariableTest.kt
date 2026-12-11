@@ -14,11 +14,6 @@ class RedundantReturnVariableTest {
                 return sum
             }
 
-            fun typed(a: Int): Long {
-                val widened: Long = a.toLong()
-                return widened
-            }
-
             fun branch(flag: Boolean): String {
                 if (flag) {
                     val text = "yes"
@@ -28,7 +23,7 @@ class RedundantReturnVariableTest {
             }
         """)
 
-        assertThat(findings.map { it.entity.location.source.line }).containsExactly(2, 7, 13)
+        assertThat(findings.map { it.entity.location.source.line }).containsExactly(2, 8)
         assertThat(findings.first().message).contains("'sum'")
     }
 
@@ -81,6 +76,21 @@ class RedundantReturnVariableTest {
         """)
 
         assertThat(findings.map { it.entity.location.source.line }).containsExactly(2, 11)
+    }
+
+    @Test
+    fun `does not report locals with an explicit type that may supply context`() {
+        assertThat(lint("""
+            fun widened(a: Int): Long {
+                val value: Long = a.toLong()
+                return value
+            }
+
+            fun lambda(): Any {
+                val result: (Int) -> Int = { it + 1 }
+                return result
+            }
+        """)).isEmpty()
     }
 
     @Test

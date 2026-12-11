@@ -64,7 +64,7 @@ class RedundantReturnVariable(config: Config) : Rule(config) {
     }
 
     private fun KtProperty.isRedundantCandidate(): Boolean =
-        isLocal && !isVar && modifierList == null && initializer != null && !hasDelegate() &&
+        isLocal && !isVar && modifierList == null && typeReference == null && initializer != null && !hasDelegate() &&
             receiverTypeReference == null && typeParameters.isEmpty()
 
     /**
