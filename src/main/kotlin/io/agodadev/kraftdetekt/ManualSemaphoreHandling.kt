@@ -9,6 +9,7 @@ import io.gitlab.arturbosch.detekt.api.Rule
 import io.gitlab.arturbosch.detekt.api.Severity
 import io.gitlab.arturbosch.detekt.api.internal.RequiresTypeResolution
 import org.jetbrains.kotlin.descriptors.DeclarationDescriptor
+import org.jetbrains.kotlin.descriptors.ReceiverParameterDescriptor
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
@@ -20,6 +21,9 @@ import org.jetbrains.kotlin.psi.KtTryExpression
 import org.jetbrains.kotlin.resolve.BindingContext
 import org.jetbrains.kotlin.resolve.calls.util.getResolvedCall
 import org.jetbrains.kotlin.resolve.descriptorUtil.fqNameSafe
+import org.jetbrains.kotlin.resolve.scopes.receivers.ExpressionReceiver
+import org.jetbrains.kotlin.resolve.scopes.receivers.ImplicitReceiver
+import org.jetbrains.kotlin.resolve.scopes.receivers.ReceiverValue
 
 @RequiresTypeResolution
 class ManualSemaphoreHandling(config: Config) : Rule(config) {
@@ -64,24 +68,35 @@ class ManualSemaphoreHandling(config: Config) : Rule(config) {
         getResolvedCall(bindingContext)?.resultingDescriptor?.fqNameSafe?.asString()
 
     /**
-     * Identifies the semaphore a call is made on as the chain of properties it is read through, or an empty
-     * list for an implicit receiver. Receivers that involve calls or anything else unstable yield `null`.
+     * Identifies the semaphore a call is made on from what the compiler resolved: the descriptor of the receiver
+     * it is read through (a class or lambda for an implicit receiver or `this`) followed by the properties it is
+     * read through. Returns `null` when the identity cannot be established, such as for receivers that involve
+     * calls, so such pairs are skipped rather than guessed.
      */
     private fun KtCallExpression.receiverKey(): List<DeclarationDescriptor>? {
-        val qualified = parent as? KtQualifiedExpression
-        val receiver = qualified?.takeIf { it.selectorExpression == this }?.receiverExpression ?: return emptyList()
-        return receiver.propertyChain()
+        val resolved = getResolvedCall(bindingContext) ?: return null
+        return (resolved.dispatchReceiver ?: resolved.extensionReceiver)?.key()
     }
 
-    private fun KtExpression.propertyChain(): List<DeclarationDescriptor>? = when (this) {
-        is KtThisExpression -> emptyList()
-        is KtNameReferenceExpression -> bindingContext[BindingContext.REFERENCE_TARGET, this]?.let(::listOf)
-        is KtDotQualifiedExpression -> {
-            val head = receiverExpression.propertyChain()
-            val tail = (selectorExpression as? KtNameReferenceExpression)?.propertyChain()
-            if (head == null || tail == null) null else head + tail
-        }
+    private fun ReceiverValue.key(): List<DeclarationDescriptor>? = when (this) {
+        is ImplicitReceiver -> listOf(declarationDescriptor)
+        is ExpressionReceiver -> expression.key()
         else -> null
+    }
+
+    private fun KtExpression.key(): List<DeclarationDescriptor>? = when (this) {
+        is KtThisExpression -> bindingContext[BindingContext.REFERENCE_TARGET, instanceReference]
+            ?.let { target -> listOf((target as? ReceiverParameterDescriptor)?.containingDeclaration ?: target) }
+        is KtNameReferenceExpression -> propertyKey()
+        is KtDotQualifiedExpression -> (selectorExpression as? KtNameReferenceExpression)?.propertyKey()
+        else -> null
+    }
+
+    private fun KtNameReferenceExpression.propertyKey(): List<DeclarationDescriptor>? {
+        val resolved = getResolvedCall(bindingContext) ?: return null
+        val owner = resolved.dispatchReceiver ?: resolved.extensionReceiver
+        val ownerKey = if (owner == null) emptyList() else owner.key() ?: return null
+        return ownerKey + resolved.resultingDescriptor
     }
 
     private companion object {

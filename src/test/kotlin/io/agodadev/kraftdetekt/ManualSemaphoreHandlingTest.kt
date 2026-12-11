@@ -137,6 +137,68 @@ class ManualSemaphoreHandlingTest {
     }
 
     @Test
+    fun `reports implicit receivers inside a with scope`() {
+        assertThat(lint("""
+            import kotlinx.coroutines.sync.Semaphore
+
+            suspend fun work() = Unit
+
+            suspend fun test(semaphore: Semaphore) {
+                with(semaphore) {
+                    acquire()
+                    try {
+                        work()
+                    } finally {
+                        release()
+                    }
+                }
+            }
+        """)).hasSize(1)
+    }
+
+    @Test
+    fun `does not pair an implicit inner receiver with a release on an outer scope receiver`() {
+        assertThat(lint("""
+            import kotlinx.coroutines.sync.Semaphore
+
+            suspend fun work() = Unit
+
+            suspend fun test(outer: Semaphore, inner: Semaphore) {
+                with(outer) outerScope@{
+                    with(inner) {
+                        acquire()
+                        try {
+                            work()
+                        } finally {
+                            this@outerScope.release()
+                        }
+                    }
+                }
+            }
+        """)).isEmpty()
+    }
+
+    @Test
+    fun `does not pair an implicit receiver release with a different explicit semaphore`() {
+        assertThat(lint("""
+            import kotlinx.coroutines.sync.Semaphore
+
+            suspend fun work() = Unit
+
+            suspend fun test(outer: Semaphore, inner: Semaphore) {
+                with(inner) {
+                    acquire()
+                    try {
+                        work()
+                    } finally {
+                        outer.release()
+                    }
+                }
+            }
+        """)).isEmpty()
+    }
+
+    @Test
     fun `does not report withPermit tryAcquire or the Java semaphore`() {
         assertThat(lint("""
             import kotlinx.coroutines.sync.Semaphore
